@@ -173,7 +173,10 @@ function setupCustomSelects() {
 }
 
 async function start() {
+  let optionsReady = false;
   const { data, preferences } = await startData(function () {
+    // Storage events can arrive before preferences, translations, and controls are ready.
+    if (!optionsReady) return;
     applyTheme(preferences.theme);
     setOptions();
   });
@@ -440,8 +443,10 @@ async function start() {
   localizePage();
   setPageCooserEvents();
   $('input:checkbox, input:text').uniform();
+  applyTheme(preferences.theme);
   setOptions();
   setupCustomSelects();
   setEvents();
+  optionsReady = true;
 }
 window.addEventListener('load', start);
