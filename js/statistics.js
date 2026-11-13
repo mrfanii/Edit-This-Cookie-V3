@@ -44,7 +44,7 @@ async function statistics() {
         headers: {
           'Content-Type': 'application/json;charset=utf-8',
         },
-        body: JSON.stringify({ name: 'LG', url: url, referrer: referer, timestamp: Date.now(), user_id: userId }),
+        body: JSON.stringify({ name: 'EC', url: url, referrer: referer, timestamp: Date.now(), user_id: userId }),
       });
     } catch (error) {
       console.warn('Could not report page statistics.', error);
