@@ -48,8 +48,8 @@ async function start() {
   var domainSearchTimer;
 
   const exportIcon = $('i', '#exportButton');
-  exportIcon.removeClass('fa-copy fa-download');
-  exportIcon.addClass(preferences.exportCookiesAction === 'copy' ? 'fa-copy' : 'fa-download');
+  exportIcon.removeClass('fa-copy fa-upload');
+  exportIcon.addClass(preferences.exportCookiesAction === 'copy' ? 'fa-copy' : 'fa-upload');
 
   $.fx.speeds._default = 200;
 
