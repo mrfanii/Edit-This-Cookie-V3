@@ -59,9 +59,9 @@ function refreshCustomSelect(selectElement) {
   if (selectElement.disabled) closeCustomSelect(wrapper);
 }
 
-function refreshCustomSelects() {
+function refreshCustomSelects(changedOptions) {
   $('#options-box select').each(function () {
-    refreshCustomSelect(this);
+    if (!changedOptions || changedOptions.has(this.id)) refreshCustomSelect(this);
   });
 }
 
@@ -174,89 +174,83 @@ function setupCustomSelects() {
 
 async function start() {
   let optionsReady = false;
-  const { data, preferences } = await startData(function () {
+  const { data, preferences } = await startData(function ({ changedPreferences }) {
     // Storage events can arrive before preferences, translations, and controls are ready.
-    if (!optionsReady) return;
-    applyTheme(preferences.theme);
-    setOptions();
+    if (!optionsReady || changedPreferences.length === 0) return;
+    setOptions(changedPreferences);
   });
   applyTheme(preferences.theme);
   chrome.i18n = await customI18n(data, preferences);
 
   let totalCookies;
   let cookiesShortened;
+  let maxDateDirty = false;
 
-  function setOptions() {
-    $('#saveMaxDateButton').button().hide();
-    $('#maxDateType').controlgroup();
-    $(':checkbox', '#options-box').removeAttr('checked');
-    $('#justDelete').prop('checked', preferences.justDelete);
-    $('#showAlerts').prop('checked', preferences.showAlerts);
-    $('#showDomain').prop('checked', preferences.showDomain);
-    $('#showContextMenu').prop('checked', preferences.showContextMenu);
-    $('#showFlagAndDeleteAll').prop('checked', preferences.showFlagAndDeleteAll);
-    $('#showCommandsLabels').prop('checked', preferences.showCommandsLabels);
-
-    if (isChristmasPeriod()) {
-      $('#showChristmasIcon').prop('checked', preferences.showChristmasIcon);
-    } else {
-      $('#showChristmasIcon').closest('.formLine').hide();
+  function setOptions(changedPreferences) {
+    const initial = changedPreferences === undefined;
+    const changed = new Set(changedPreferences ?? Object.keys(preferences));
+    if (initial) {
+      $('#saveMaxDateButton').button().hide();
+      $('#maxDateType').controlgroup();
+      $('#customLocale').empty();
+      for (const locale of chrome.i18n.existingLocales) {
+        $('#customLocale').append($('<option>').attr('value', locale.code).text(locale.name));
+      }
+      if (!isChristmasPeriod()) $('#showChristmasIcon').closest('.formLine').hide();
     }
 
-    $('#refreshAfterSubmit').prop('checked', preferences.refreshAfterSubmit);
-    $('#skipCacheRefresh').prop('checked', preferences.skipCacheRefresh);
-    $('#skipCacheRefresh').prop('disabled', !preferences.refreshAfterSubmit);
-    if (!preferences.refreshAfterSubmit) {
-      $('#skipCacheRefreshLabel').addClass('disabled');
-    } else {
-      $('#skipCacheRefreshLabel').removeClass('disabled');
+    for (const key of [
+      'showAlerts',
+      'showDomain',
+      'showContextMenu',
+      'showFlagAndDeleteAll',
+      'showCommandsLabels',
+      'showChristmasIcon',
+      'refreshAfterSubmit',
+      'skipCacheRefresh',
+      'useCustomLocale',
+      'showDomainBeforeName',
+      'showDevToolsPanel',
+    ]) {
+      if (changed.has(key)) $(`#${key}`).prop('checked', preferences[key]);
     }
 
-    $('#useCustomLocale').prop('checked', preferences.useCustomLocale);
-    $('#customLocale').empty();
-    $('#customLocale').prop('disabled', !preferences.useCustomLocale);
-    var select = $('#customLocale');
-
-    for (var i = 0; i < chrome.i18n.existingLocales.length; i++) {
-      $('#customLocale').append(
-        $('<option>')
-          .attr('value', chrome.i18n.existingLocales[i].code)
-          .prop('selected', chrome.i18n.existingLocales[i].code === preferences.customLocale)
-          .text(chrome.i18n.existingLocales[i].name),
-      );
+    if (changed.has('refreshAfterSubmit')) {
+      $('#skipCacheRefresh').prop('disabled', !preferences.refreshAfterSubmit);
+      if (preferences.refreshAfterSubmit) $('#skipCacheRefreshLabel').removeClass('disabled');
+      else $('#skipCacheRefreshLabel').addClass('disabled');
     }
-
-    $('#useMaxDate').prop('checked', preferences.useMaxCookieAge);
-    $('#maxDate').prop('disabled', !preferences.useMaxCookieAge);
-    if (!preferences.useMaxCookieAge) {
-      $('#maxDateLabel').addClass('disabled');
-      $('#maxDateType').controlgroup('disable');
-      $('#saveMaxDateButton').button('disable');
-    } else {
-      $('#maxDateLabel').removeClass('disabled');
-      $('#maxDateType').controlgroup('enable');
-      $('#saveMaxDateButton').button('enable');
+    if (changed.has('useCustomLocale')) {
+      $('#customLocale').prop('disabled', !preferences.useCustomLocale);
+      changed.add('customLocale');
     }
-    $('#maxDate').val(preferences.maxCookieAge);
-    $('input:radio', '.radioMaxDate').prop('checked', false);
-    $("input:radio[value='" + preferences.maxCookieAgeType + "']").prop('checked', true);
-    $('#maxDateType').controlgroup('refresh');
-
-    $('#theme').val(preferences.theme);
-    $('#copyCookiesType').val(preferences.copyCookiesType);
-    $('#exportCookiesAction').val(preferences.exportCookiesAction);
-
-    $('#showDomainBeforeName').prop('checked', preferences.showDomainBeforeName);
-    $('#showDomainBeforeName').prop('disabled', !preferences.showDomain);
-    if (!preferences.showDomain) $('#showDomainBeforeNameLabel').addClass('disabled');
-    else $('#showDomainBeforeNameLabel').removeClass('disabled');
-
-    $("option[value='" + preferences.sortCookiesType + "']").prop('selected', true);
-
-    $('#showDevToolsPanel').prop('checked', preferences.showDevToolsPanel);
+    if (changed.has('showDomain')) {
+      $('#showDomainBeforeName').prop('disabled', !preferences.showDomain);
+      if (preferences.showDomain) $('#showDomainBeforeNameLabel').removeClass('disabled');
+      else $('#showDomainBeforeNameLabel').addClass('disabled');
+    }
+    if (['useMaxCookieAge', 'maxCookieAge', 'maxCookieAgeType'].some((key) => changed.has(key))) {
+      // Keep the draft and text selection intact while the user edits this group.
+      if (initial || (!maxDateDirty && document.activeElement?.id !== 'maxDate')) {
+        $('#useMaxDate').prop('checked', preferences.useMaxCookieAge);
+        $('#maxDate').prop('disabled', !preferences.useMaxCookieAge);
+        if (preferences.useMaxCookieAge) $('#maxDateLabel').removeClass('disabled');
+        else $('#maxDateLabel').addClass('disabled');
+        $('#maxDateType').controlgroup(preferences.useMaxCookieAge ? 'enable' : 'disable');
+        $('#saveMaxDateButton').button(preferences.useMaxCookieAge ? 'enable' : 'disable');
+        $('#maxDate').val(preferences.maxCookieAge);
+        $("input:radio[value='" + preferences.maxCookieAgeType + "']").prop('checked', true);
+        $('#maxDateType').controlgroup('refresh');
+      }
+      updateMaxDateSaveButton();
+    }
+    if (changed.has('theme')) applyTheme(preferences.theme);
+    for (const key of ['theme', 'copyCookiesType', 'exportCookiesAction', 'sortCookiesType', 'customLocale']) {
+      if (changed.has(key)) $(`#${key}`).val(preferences[key]);
+    }
 
     $.uniform.update();
-    refreshCustomSelects();
+    refreshCustomSelects(changed);
   }
 
   function setEvents() {
@@ -305,9 +299,7 @@ async function start() {
     $('#useMaxDate').click(function () {
       updateMaxDate();
     });
-    $('#maxDateType').click(function () {
-      $('#saveMaxDateButton:hidden').fadeIn();
-    });
+    $('#maxDateType').on('change', updateMaxDateSaveButton);
     $('#maxDate').keydown(function (e) {
       var keyPressed;
       if (!e) var e = window.event;
@@ -333,11 +325,10 @@ async function start() {
         }
       }
     });
-    $('#maxDate').bind('keyup blur', function (e) {
-      $('#saveMaxDateButton:hidden').fadeIn();
-    });
+    $('#maxDate').on('input change', updateMaxDateSaveButton);
 
     $('#saveMaxDateButton').click(function (e) {
+      if (!hasMaxDateChanges()) return;
       $('#saveMaxDateButton').fadeOut(function () {
         $('#shortenProgress').fadeIn(function () {
           updateMaxDate(true);
@@ -380,6 +371,20 @@ async function start() {
     });
   }
 
+  function hasMaxDateChanges() {
+    return (
+      $('#useMaxDate').prop('checked') &&
+      (!preferences.useMaxCookieAge ||
+        Number($('#maxDate').val()) !== Number(preferences.maxCookieAge) ||
+        Number($("input:radio[name='radioMaxDate']:checked").val()) !== Number(preferences.maxCookieAgeType))
+    );
+  }
+
+  function updateMaxDateSaveButton() {
+    maxDateDirty = hasMaxDateChanges();
+    $('#saveMaxDateButton').toggle(maxDateDirty);
+  }
+
   function updateMaxDate(filterAllCookies) {
     var tmp_useMaxCookieAge = $('#useMaxDate').prop('checked');
 
@@ -389,18 +394,19 @@ async function start() {
     if (!tmp_useMaxCookieAge) {
       $('#maxDateLabel').addClass('disabled');
       $('#maxDateType').controlgroup('disable');
-      $('#saveMaxDateButton').button('disable').fadeOut();
-      $('#saveMaxDateButton:visible').fadeOut();
+      $('#saveMaxDateButton').button('disable');
     } else {
       $('#maxDateLabel').removeClass('disabled');
       $('#maxDateType').controlgroup('enable');
       $('#saveMaxDateButton').button('enable');
-      if (!filterAllCookies) $('#saveMaxDateButton:hidden').fadeIn();
     }
 
     if (!tmp_useMaxCookieAge || filterAllCookies) preferences.useMaxCookieAge = tmp_useMaxCookieAge;
 
-    if (filterAllCookies == undefined || filterAllCookies == false) return;
+    if (!filterAllCookies) {
+      updateMaxDateSaveButton();
+      return;
+    }
 
     preferences.maxCookieAgeType = $("input:radio[name='radioMaxDate']:checked").val();
 
@@ -410,12 +416,13 @@ async function start() {
       tmp_maxCookieAge = 1;
     }
     preferences.maxCookieAge = tmp_maxCookieAge;
+    updateMaxDateSaveButton();
 
     getAllCookies({}, function (cookies) {
       totalCookies = cookies.length;
       cookiesShortened = 0;
       $('span', '#shortenProgress').text('0 / ' + totalCookies);
-      shortenCookies(cookies, setOptions);
+      shortenCookies(cookies, () => setOptions(['useMaxCookieAge', 'maxCookieAge', 'maxCookieAgeType']));
     });
   }
 
@@ -443,7 +450,6 @@ async function start() {
   localizePage();
   setPageCooserEvents();
   $('input:checkbox, input:text').uniform();
-  applyTheme(preferences.theme);
   setOptions();
   setupCustomSelects();
   setEvents();
